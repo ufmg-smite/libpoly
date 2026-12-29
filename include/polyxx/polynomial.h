@@ -239,6 +239,35 @@ namespace poly {
   /** Compute the discriminant of a polynomial. */
   Polynomial discriminant(const Polynomial& p);
 
+  /**
+   * A value (resultant or discriminant) together with its cofactors, see
+   * resultant_cofactors() and discriminant_cofactors().
+   */
+  struct Cofactors {
+    /** The resultant or the discriminant. */
+    Polynomial value;
+    /** Cofactor of the first polynomial. */
+    Polynomial a;
+    /** Cofactor of the second polynomial. */
+    Polynomial b;
+  };
+
+  /**
+   * Compute the resultant of two polynomials together with its cofactors:
+   * the result satisfies value = resultant(p, q) = a * p + b * q, where
+   * a (b) has smaller degree than q (p) in the main variable. If the
+   * resultant is zero, the cofactors are zero as well.
+   */
+  Cofactors resultant_cofactors(const Polynomial& p, const Polynomial& q);
+  /**
+   * Compute the discriminant of a polynomial together with its cofactors:
+   * the result satisfies value = discriminant(p) = a * p + b * derivative(p).
+   * The polynomial must have degree at least two, std::invalid_argument is
+   * thrown otherwise (for linear polynomials such cofactors do not exist in
+   * general). If the discriminant is zero, the cofactors are zero as well.
+   */
+  Cofactors discriminant_cofactors(const Polynomial& p);
+
   /** Compute the principal subresultant coefficients of two polynomials. */
   std::vector<Polynomial> psc(const Polynomial& p, const Polynomial& q);
 

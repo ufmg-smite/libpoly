@@ -1046,6 +1046,42 @@ void lp_polynomial_resultant(lp_polynomial_t* res, const lp_polynomial_t* A, con
   }
 }
 
+void lp_polynomial_resultant_cofactors(lp_polynomial_t* res, lp_polynomial_t* U1, lp_polynomial_t* U2, const lp_polynomial_t* A, const lp_polynomial_t* B) {
+
+  if (trace_is_enabled("polynomial")) {
+    tracef("polynomial_resultant_cofactors("); lp_polynomial_print(A, trace_out); tracef(", "); lp_polynomial_print(B, trace_out); tracef(")\n");
+  }
+
+  assert(A->data.type == COEFFICIENT_POLYNOMIAL);
+  assert(B->data.type == COEFFICIENT_POLYNOMIAL);
+  assert(VAR(&A->data) == VAR(&B->data));
+  assert(res != U1 && res != U2 && U1 != U2);
+
+  const lp_polynomial_context_t* ctx = A->ctx;
+  assert(lp_polynomial_context_equal(B->ctx, ctx));
+
+  if (trace_is_enabled("polynomial")) {
+    lp_variable_order_print(A->ctx->var_order, A->ctx->var_db, trace_out);
+    tracef("\n");
+  }
+
+  lp_polynomial_external_clean(A);
+  lp_polynomial_external_clean(B);
+
+  lp_polynomial_set_context(res, ctx);
+  lp_polynomial_set_context(U1, ctx);
+  lp_polynomial_set_context(U2, ctx);
+
+  // Compute
+  coefficient_resultant_cofactors(ctx, &res->data, &U1->data, &U2->data, &A->data, &B->data);
+
+  if (trace_is_enabled("polynomial")) {
+    tracef("polynomial_resultant_cofactors() => "); lp_polynomial_print(res, trace_out); tracef("\n");
+    tracef("U1 = "); lp_polynomial_print(U1, trace_out); tracef("\n");
+    tracef("U2 = "); lp_polynomial_print(U2, trace_out); tracef("\n");
+  }
+}
+
 void lp_polynomial_factor_square_free(const lp_polynomial_t* A, lp_polynomial_t*** factors, size_t** multiplicities, size_t* size) {
 
   if (trace_is_enabled("polynomial")) {

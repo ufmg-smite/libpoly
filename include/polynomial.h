@@ -296,6 +296,19 @@ void lp_polynomial_pp_cont(lp_polynomial_t* pp, lp_polynomial_t* cont, const lp_
 void lp_polynomial_resultant(lp_polynomial_t* res, const lp_polynomial_t* A1, const lp_polynomial_t* A2);
 
 /**
+ * Compute the resultant of A1 and A2 in their top variable, together with the
+ * cofactors U1 and U2 such that
+ *
+ *   res = U1*A1 + U2*A2,
+ *
+ * with deg(U1) < deg(A2) and deg(U2) < deg(A1) in the top variable. Both A1
+ * and A2 must be (non-trivial) polynomials over the same variable. The outputs
+ * res, U1, U2 must be distinct polynomials. If the resultant is 0 (A1 and A2
+ * have a common factor), the returned cofactors are also 0.
+ */
+void lp_polynomial_resultant_cofactors(lp_polynomial_t* res, lp_polynomial_t* U1, lp_polynomial_t* U2, const lp_polynomial_t* A1, const lp_polynomial_t* A2);
+
+/**
  * Compute the principal subresultant coefficients (psc) of A1 and A2. Both A1
  * and A2 must be (non-trivial) polynomials over the same variable. If
  * deg(A1) = m, deg(A2) = n, and output will be of size min(m, n)+1.

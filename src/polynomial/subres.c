@@ -547,3 +547,239 @@ void coefficient_psc(const lp_polynomial_context_t* ctx, coefficient_t* psc, con
   STAT_INCR(coefficient, psc)
   subres(ctx, psc, C1, C2, 1);
 }
+
+STAT_DECLARE(int, coefficient, resultant_cofactors)
+
+/**
+ * Resultant of P and Q together with its cofactors, for deg(P) >= deg(Q).
+ *
+ * We follow the same subresultant chain as subres() above. Every element S of
+ * the chain is a combination S = U*P + V*Q and every step of the chain is
+ * linear in its elements, so we apply the same steps to U. Only U is tracked
+ * along the chain, at the end we recover V = (res - U*P)/Q. All the divisions
+ * are exact: the cofactors of the subresultants are, as the subresultants
+ * themselves, determinants in the coefficients of P and Q.
+ */
+static
+void resultant_cofactors(const lp_polynomial_context_t* ctx, coefficient_t* res, coefficient_t* U, coefficient_t* V, const coefficient_t* P, const coefficient_t* Q) {
+
+  assert(P->type == COEFFICIENT_POLYNOMIAL);
+  assert(Q->type == COEFFICIENT_POLYNOMIAL);
+
+  lp_variable_t x = VAR(P);
+  assert(VAR(Q) == x);
+
+  size_t P_deg = coefficient_degree(P);
+  size_t Q_deg = coefficient_degree(Q);
+  assert(P_deg >= Q_deg);
+
+  // The chain (as in subres()), and the cofactors of P for A, B, C
+  coefficient_t s, A, B, C, U_A, U_B, U_C;
+  coefficient_construct(ctx, &s);
+  coefficient_construct(ctx, &A);
+  coefficient_construct(ctx, &B);
+  coefficient_construct(ctx, &C);
+  coefficient_construct(ctx, &U_A);
+  coefficient_construct(ctx, &U_B);
+  coefficient_construct(ctx, &U_C);
+
+  // Some temporaries
+  coefficient_t B_neg, A_top, B_top, D, R, a, tmp1, tmp2;
+  coefficient_construct(ctx, &B_neg);
+  coefficient_construct(ctx, &A_top);
+  coefficient_construct(ctx, &B_top);
+  coefficient_construct(ctx, &D);
+  coefficient_construct(ctx, &R);
+  coefficient_construct(ctx, &a);
+  coefficient_construct(ctx, &tmp1);
+  coefficient_construct(ctx, &tmp2);
+
+  // s = lc(Q)^(deg(P) - deg(Q))
+  coefficient_pow(ctx, &s, coefficient_lc(Q), P_deg - Q_deg);
+
+  // A = Q = 0*P + 1*Q
+  coefficient_assign(ctx, &A, Q);
+
+  // B = prem(P, -Q) = (-lc(Q))^(deg(P) - deg(Q) + 1)*P + D*Q
+  coefficient_neg(ctx, &B_neg, Q);
+  coefficient_prem(ctx, &B, P, &B_neg);
+  coefficient_pow(ctx, &U_B, coefficient_lc(&B_neg), P_deg - Q_deg + 1);
+
+  int is_zero = 0;
+
+  for (;;) {
+
+    // Holds (see subres()):
+    //   A ~ S_d, B = S_d-1, s = lc(S_d)
+    //   A = U_A*P + V_A*Q, B = U_B*P + V_B*Q
+
+    if (coefficient_is_zero(ctx, &B)) {
+      // P and Q have a common factor, the resultant is 0
+      is_zero = 1;
+      break;
+    }
+
+    // d = deg(A); e = deg(B)
+    size_t d = coefficient_degree_safe(ctx, &A, x);
+    size_t e = coefficient_degree_safe(ctx, &B, x);
+    assert(d > e);
+    size_t delta = d - e;
+
+    // C = S_e = (lc(B)^(delta-1)*B)/(s^(delta-1)), same for the cofactor
+    coefficient_assign(ctx, &C, &B);
+    coefficient_assign(ctx, &U_C, &U_B);
+    if (delta > 1) {
+      coefficient_pow(ctx, &tmp1, coefficient_lc_safe(ctx, &B, x), delta-1);
+      coefficient_pow(ctx, &tmp2, &s, delta-1);
+      coefficient_mul(ctx, &C, &C, &tmp1);
+      coefficient_div(ctx, &C, &C, &tmp2);
+      coefficient_mul(ctx, &U_C, &U_C, &tmp1);
+      coefficient_div(ctx, &U_C, &U_C, &tmp2);
+    }
+
+    // Holds:
+    //   C = S_e = U_C*P + V_C*Q
+
+    if (e == 0) {
+      break;
+    }
+
+    // The next element of the chain is
+    //
+    //   S_e-1 = prem(A, -B)/(s^delta*lc(A))
+    //
+    // with prem(A, -B) = a*A + D*B, where a = (-lc(B))^(delta+1) and D is the
+    // pseudo-quotient. The cofactor of S_e-1 is then
+    //
+    //   (a*U_A + D*U_B)/(s^delta*lc(A))
+    //
+    // which we compute into U_B.
+    if (delta == 1) {
+      // The regular case. Here a = lc(B)^2 and
+      //
+      //   D = -lc(B)*lc(A)*x + (lc(A)*B[e-1] - lc(B)*A[d-1])
+      //
+      // so that
+      //
+      //   a*U_A + D*U_B = lc(B)*W + lc(A)*(B[e-1] - lc(B)*x)*U_B
+      //   W = lc(B)*U_A - A[d-1]*U_B
+      //
+      // Since lc(A) divides the sum it also divides W (lc(A) and lc(B) have
+      // no common factors for generic P and Q), and we divide early to keep
+      // the intermediate results small.
+      const coefficient_t* A_lc = coefficient_lc_safe(ctx, &A, x);
+      const coefficient_t* B_lc = coefficient_lc_safe(ctx, &B, x);
+      // U_A = W/lc(A)
+      coefficient_mul(ctx, &U_A, &U_A, B_lc);
+      coefficient_sub_mul(ctx, &U_A, coefficient_get_coefficient_safe(ctx, &A, d-1, x), &U_B);
+      coefficient_div(ctx, &U_A, &U_A, A_lc);
+      // tmp1 = B[e-1] - lc(B)*x
+      coefficient_neg(ctx, &tmp1, B_lc);
+      coefficient_shl(ctx, &tmp1, &tmp1, x, 1);
+      coefficient_add(ctx, &tmp1, &tmp1, coefficient_get_coefficient_safe(ctx, &B, e-1, x));
+      // U_B = (lc(B)*U_A + tmp1*U_B)/s
+      coefficient_mul(ctx, &U_A, &U_A, B_lc);
+      coefficient_add_mul(ctx, &U_A, &tmp1, &U_B);
+      coefficient_div(ctx, &U_B, &U_A, &s);
+    } else {
+      // The quotient D depends only on the top delta+1 coefficients of A and
+      // B, so we get it by pseudo-division of the top parts
+      size_t k = e > delta ? e - delta : 0;
+      coefficient_neg(ctx, &B_neg, &B);
+      coefficient_pow(ctx, &a, coefficient_lc_safe(ctx, &B_neg, x), delta+1);
+      coefficient_shr(ctx, &A_top, &A, x, k);
+      coefficient_shr(ctx, &B_top, &B_neg, x, k);
+      coefficient_pdivrem(ctx, &D, &R, &A_top, &B_top);
+      // tmp1 = s^delta*lc(A)
+      coefficient_pow(ctx, &tmp1, &s, delta);
+      coefficient_mul(ctx, &tmp1, &tmp1, coefficient_lc_safe(ctx, &A, x));
+      // U_B = (a*U_A + D*U_B)/(s^delta*lc(A))
+      coefficient_mul(ctx, &U_A, &U_A, &a);
+      coefficient_add_mul(ctx, &U_A, &D, &U_B);
+      coefficient_div(ctx, &U_B, &U_A, &tmp1);
+    }
+
+    // B = S_e-1
+#ifdef UNOPTIMIZED_SUBRESULTANT
+    coefficient_neg(ctx, &B_neg, &B);
+    coefficient_prem(ctx, &B, &A, &B_neg);
+    coefficient_pow(ctx, &tmp1, &s, delta);
+    coefficient_mul(ctx, &tmp1, &tmp1, coefficient_lc_safe(ctx, &A, x));
+    coefficient_div(ctx, &B, &B, &tmp1);
+#else
+    S_e_1_optimized(ctx, &A, &B, &C, &s, &B, x);
+#endif
+
+    // A = C, s = lc(A)
+    coefficient_swap(&A, &C);
+    coefficient_swap(&U_A, &U_C);
+    coefficient_assign(ctx, &s, coefficient_lc_safe(ctx, &A, x));
+  }
+
+  if (is_zero) {
+    coefficient_assign_int(ctx, &C, 0);
+    coefficient_assign_int(ctx, &U_C, 0);
+    coefficient_assign_int(ctx, &D, 0);
+  } else {
+    // C = S_0 = U_C*P + V*Q, so V = (C - U_C*P)/Q
+    coefficient_mul(ctx, &tmp1, &U_C, P);
+    coefficient_sub(ctx, &tmp1, &C, &tmp1);
+    coefficient_div(ctx, &D, &tmp1, Q);
+  }
+
+  // Move the result out (only now, the output can be the same as the input)
+  coefficient_swap(res, &C);
+  coefficient_swap(U, &U_C);
+  coefficient_swap(V, &D);
+
+  // Remove temps
+  coefficient_destruct(&s);
+  coefficient_destruct(&A);
+  coefficient_destruct(&B);
+  coefficient_destruct(&C);
+  coefficient_destruct(&U_A);
+  coefficient_destruct(&U_B);
+  coefficient_destruct(&U_C);
+  coefficient_destruct(&B_neg);
+  coefficient_destruct(&A_top);
+  coefficient_destruct(&B_top);
+  coefficient_destruct(&D);
+  coefficient_destruct(&R);
+  coefficient_destruct(&a);
+  coefficient_destruct(&tmp1);
+  coefficient_destruct(&tmp2);
+}
+
+void coefficient_resultant_cofactors(const lp_polynomial_context_t* ctx, coefficient_t* res, coefficient_t* U1, coefficient_t* U2, const coefficient_t* C1, const coefficient_t* C2) {
+
+  if (trace_is_enabled("coefficient")) {
+    tracef("coefficient_resultant_cofactors("); coefficient_print(ctx, C1, trace_out); tracef(", "); coefficient_print(ctx, C2, trace_out); tracef(")\n");
+  }
+  STAT_INCR(coefficient, resultant_cofactors)
+
+  assert(C1->type == COEFFICIENT_POLYNOMIAL);
+  assert(C2->type == COEFFICIENT_POLYNOMIAL);
+  assert(VAR(C1) == VAR(C2));
+  assert(res != U1 && res != U2 && U1 != U2);
+
+  size_t C1_deg = coefficient_degree(C1);
+  size_t C2_deg = coefficient_degree(C2);
+
+  if (C1_deg >= C2_deg) {
+    resultant_cofactors(ctx, res, U1, U2, C1, C2);
+  } else {
+    // res(C1, C2) = (-1)^(deg(C1)*deg(C2)) * res(C2, C1)
+    resultant_cofactors(ctx, res, U2, U1, C2, C1);
+    if ((C1_deg % 2) && (C2_deg % 2)) {
+      coefficient_neg(ctx, res, res);
+      coefficient_neg(ctx, U1, U1);
+      coefficient_neg(ctx, U2, U2);
+    }
+  }
+
+  if (trace_is_enabled("coefficient")) {
+    tracef("coefficient_resultant_cofactors() => "); coefficient_print(ctx, res, trace_out); tracef("\n");
+    tracef("U1 = "); coefficient_print(ctx, U1, trace_out); tracef("\n");
+    tracef("U2 = "); coefficient_print(ctx, U2, trace_out); tracef("\n");
+  }
+}

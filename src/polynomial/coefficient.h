@@ -329,6 +329,13 @@ void coefficient_derivative(const lp_polynomial_context_t* ctx, coefficient_t* C
 void coefficient_resultant(const lp_polynomial_context_t* ctx, coefficient_t* res, const coefficient_t* C1, const coefficient_t* C2);
 
 /**
+ * Compute the resultant of C1 and C2 over their (common) top variable, together
+ * with the cofactors U1 and U2 such that res = U1*C1 + U2*C2. The outputs res,
+ * U1, U2 must be distinct. If the resultant is 0, the cofactors are also 0.
+ */
+void coefficient_resultant_cofactors(const lp_polynomial_context_t* ctx, coefficient_t* res, coefficient_t* U1, coefficient_t* U2, const coefficient_t* C1, const coefficient_t* C2);
+
+/**
  * Compute the subresultant sequence.
  * sr should be a constructed array of size deg(B) + 1 filled with 0.
  */

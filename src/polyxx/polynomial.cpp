@@ -6,6 +6,7 @@
 
 #include <cassert>
 #include <cstdlib>
+#include <stdexcept>
 #include <utility>
 
 namespace poly {
@@ -453,6 +454,29 @@ namespace poly {
       return Polynomial(detail::context(p), Integer(1));
     }
     return div(resultant(p, derivative(p)), leading_coefficient(p));
+  }
+
+  Cofactors resultant_cofactors(const Polynomial& p, const Polynomial& q) {
+    const lp_polynomial_context_t* ctx = detail::context(p, q);
+    Cofactors res{Polynomial(ctx), Polynomial(ctx), Polynomial(ctx)};
+    lp_polynomial_resultant_cofactors(
+        res.value.get_internal(), res.a.get_internal(), res.b.get_internal(),
+        p.get_internal(), q.get_internal());
+    return res;
+  }
+  Cofactors discriminant_cofactors(const Polynomial& p) {
+    if (is_constant(p) || degree(p) < 2) {
+      throw std::invalid_argument(
+          "discriminant_cofactors() needs a polynomial of degree at least 2");
+    }
+    // For degree >= 2 the leading coefficient divides the resultant of p and
+    // its derivative, and both of the cofactors
+    Polynomial lc = leading_coefficient(p);
+    Cofactors res = resultant_cofactors(p, derivative(p));
+    res.value = div(res.value, lc);
+    res.a = div(res.a, lc);
+    res.b = div(res.b, lc);
+    return res;
   }
 
   std::vector<Polynomial> psc(const Polynomial& p, const Polynomial& q) {
